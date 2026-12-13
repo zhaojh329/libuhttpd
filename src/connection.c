@@ -75,21 +75,22 @@ static void conn_vprintf_chunk(struct uh_connection *conn, const char *format, v
 {
     struct uh_connection_internal *conni = (struct uh_connection_internal *)conn;
     struct buffer *wb = &conni->wb;
-    size_t offset = 0;
-    char *buf;
+    va_list ap;
     int len;
 
     if (unlikely(conni->flags & CONN_F_CLOSED))
         return;
 
-    offset = buffer_length(wb);
-    buffer_put(wb, 4);
+    va_copy(ap, arg);
+    len = vsnprintf(NULL, 0, format, ap);
+    va_end(ap);
 
-    len = buffer_put_vprintf(wb, format, arg);
+    /* a zero-length chunk would end the response */
+    if (len <= 0)
+        return;
 
-    buf = buffer_data(wb) + offset;
-    sprintf(buf, "%02X", len);
-    memcpy(buf + 2, "\r\n", 2);
+    buffer_put_printf(wb, "%X\r\n", len);
+    buffer_put_vprintf(wb, format, arg);
     buffer_put_data(wb, "\r\n", 2);
 
     ev_io_start(conni->l->srv->loop, &conni->iow);
