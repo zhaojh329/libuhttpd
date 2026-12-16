@@ -214,7 +214,16 @@ static void conn_end_response(struct uh_connection *conn)
 
     ev_io_start(loop, &conni->iow);
 
+    /*
+     * Keep timing the connection: the response still has to be written, and
+     * after it a keep-alive connection may sit idle.  Stopping the timer here
+     * left both untimed, so a client that stopped reading, or simply went
+     * quiet after its request, held the connection for ever.
+     */
+    conni->activity = ev_now(loop);
     ev_timer_stop(loop, &conni->timer);
+    ev_timer_set(&conni->timer, UHTTPD_CONNECTION_TIMEOUT, 0.0);
+    ev_timer_start(loop, &conni->timer);
 
     conni->handler = NULL;
 
@@ -901,6 +910,9 @@ static void conn_write_cb(struct ev_loop *loop, struct ev_io *w, int revents)
         }
     }
 
+    /* a peer that is still taking the response is not idle */
+    conn->activity = ev_now(loop);
+
     if (buffer_length(&conn->wb) == 0) {
         if (conn->file.fd > 0) {
 #ifdef SSL_SUPPORT
@@ -1013,14 +1025,23 @@ static void keepalive_cb(struct ev_loop *loop, struct ev_timer *w, int revents)
     struct uh_connection_internal *conn = container_of(w, struct uh_connection_internal, timer);
     ev_tstamp after = conn->activity + UHTTPD_CONNECTION_TIMEOUT - ev_now(loop);
 
-    if (conn->flags & CONN_F_SEND_AND_CLOSE) {
-        ev_timer_stop(loop, w);
-        return;
-    }
-
     if (after > 0) {
         ev_timer_set(w, after, 0.0);
         ev_timer_start(loop, w);
+        return;
+    }
+
+    /*
+     * No request is being received: the connection is idle between
+     * requests, or a response is stuck because the peer stopped reading it.
+     * There is nobody to send a 408 to - it would queue behind the stuck
+     * response, or answer a request that was never made - so just close.
+     * A request whose head is still arriving gets the 408 as before.
+     */
+    if ((!conn->handler && buffer_length(&conn->rb) == 0) ||
+            (conn->flags & CONN_F_SEND_AND_CLOSE) ||
+            buffer_length(&conn->wb) > 0) {
+        conn_free(conn);
         return;
     }
 
