@@ -306,7 +306,8 @@ static void __serve_file(struct uh_connection *conn, struct stat *st, const char
     uint64_t start, end;
     const char *mime;
     bool ranged;
-    int fd, len;
+    uint64_t len;
+    int fd;
 
     if (!st) {
         conn->send_error(conn, HTTP_STATUS_NOT_FOUND, NULL);
@@ -382,8 +383,16 @@ static void __serve_file(struct uh_connection *conn, struct stat *st, const char
             fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
 #endif
     } else {
-        while (len)
-            len -= buffer_put_fd(&conni->wb, fd, len, NULL);
+        while (len) {
+            int ret = buffer_put_fd(&conni->wb, fd, len, NULL);
+            if (ret <= 0) {
+                log_err("read: %s\n", ret < 0 ? strerror(errno) : "unexpected end of file");
+                close(fd);
+                conn->close(conn);
+                return;
+            }
+            len -= ret;
+        }
 
         close(fd);
     }
