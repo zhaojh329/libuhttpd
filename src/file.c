@@ -224,75 +224,76 @@ static void file_if_gzip(struct uh_connection *conn, const char *path, const cha
     conn->send_header(conn, "Content-Encoding", "gzip");
 }
 
+/* parse a run of digits in [p, e); an empty run leaves *present false */
+static bool parse_range_num(const char *p, const char *e, uint64_t *val, bool *present)
+{
+    *val = 0;
+    *present = p < e;
+
+    for (; p < e; p++) {
+        if (!isdigit((unsigned char)*p))
+            return false;
+
+        if (*val > (UINT64_MAX - (*p - '0')) / 10)
+            return false;
+
+        *val = *val * 10 + (*p - '0');
+    }
+
+    return true;
+}
+
 static bool file_range(struct uh_connection *conn, uint64_t size, uint64_t *start, uint64_t *end, bool *ranged)
 {
     const struct uh_str hdr = conn->get_header(conn, "Range");
-    const char *p, *e;
-    char buf[32];
-    int i;
+    bool has_first, has_last;
+    uint64_t first, last;
+    const char *p, *e, *dash;
 
     *start = 0;
     *end = size - 1;
+    *ranged = false;
 
-    if (!hdr.p) {
-        *ranged = false;
+    if (!hdr.p)
         return true;
-    }
 
-    if (hdr.len < 8)
+    if (hdr.len < 8 || strncmp(hdr.p, "bytes=", 6))
         return false;
 
-    p = hdr.p;
+    p = hdr.p + 6;
     e = hdr.p + hdr.len;
 
-    if (strncmp(p, "bytes=", 6))
+    dash = memchr(p, '-', e - p);
+    if (!dash)
         return false;
 
-    p += 6;
-    i = 0;
+    if (!parse_range_num(p, dash, &first, &has_first) ||
+        !parse_range_num(dash + 1, e, &last, &has_last))
+        return false;
 
-    while (p < e) {
-        if (i >= sizeof(buf) - 1)
+    if (size == 0)
+        return false;
+
+    if (!has_first) {
+        /* suffix range: the last "last" bytes */
+        if (!has_last || last == 0)
             return false;
 
-        if (isdigit(*p)) {
-            buf[i++] = *p++;
-            continue;
+        *start = last >= size ? 0 : size - last;
+    } else {
+        if (first >= size)
+            return false;
+
+        *start = first;
+
+        if (has_last) {
+            if (last < first)
+                return false;
+
+            if (last < size - 1)
+                *end = last;
         }
-
-        if (*p != '-')
-            return false;
-
-        p++;
-        buf[i] = '\0';
-
-        break;
     }
-
-    *start = strtoull(buf, NULL, 0);
-
-    i = 0;
-
-    while (p < e) {
-        if (i >= (sizeof(buf) - 1) || !isdigit(*p))
-            return false;
-        buf[i++] = *p++;
-    }
-
-    buf[i] = '\0';
-    *end = strtoull(buf, NULL, 0);
-
-    if (*start >= size)
-        return false;
-
-    if (*end == 0)
-        *end = size - 1;
-
-    if (*end < *start)
-        return false;
-
-    if (*end > size - 1)
-        *end = size - 1;
 
     *ranged = true;
 
