@@ -28,6 +28,7 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <unistd.h>
+#include <string.h>
 #include <ctype.h>
 
 #include "utils.h"
@@ -90,44 +91,87 @@ int urldecode(char *buf, int blen, const char *src, int slen)
     return (i == slen) ? len : -1;
 }
 
-const char *canonpath(char *path, size_t *len)
+/*
+ * Canonicalize an absolute path of n bytes in place: drop empty and "."
+ * segments and let ".." remove the previous segment (never going above
+ * the root). Returns the new length, which is never larger than n.
+ */
+static size_t canonpath_abs(char *p, size_t n)
 {
-    char *resolved = path;
-    const char *p = path;
-    int rel = 0;
+    size_t r = 0, w = 0;
 
-    while ((*len)--) {
-        if (*p != '/')
-            goto next;
+    while (r < n) {
+        size_t s, e;
 
-        /* skip repeating / */
-        if (p[1] == '/') {
-            p++;
+        /* p[r] is always a '/' here; skip repeating / */
+        while (r + 1 < n && p[r + 1] == '/')
+            r++;
+
+        s = r + 1;
+        for (e = s; e < n && p[e] != '/'; e++)
+            ;
+
+        if (e - s == 1 && p[s] == '.') {
+            /* skip /./ */
+        } else if (e - s == 2 && p[s] == '.' && p[s + 1] == '.') {
+            /* collapse /x/../ */
+            while (w > 0 && p[--w] != '/')
+                ;
+        } else {
+            p[w++] = '/';
+            memmove(p + w, p + s, e - s);
+            w += e - s;
+            r = e;
             continue;
         }
 
-        /* /./ or /../ */
-        if (p[1] == '.') {
-            /* skip /./ */
-            if (p[2] == '/' || p[2] == '\0') {
-                p += 2;
-                continue;
-            }
+        /* keep the trailing / of "/x/." and "/x/.." */
+        if (e == n)
+            p[w++] = '/';
 
-            /* collapse /x/../ */
-            if (p[2] == '.' && (p[3] == '/' || p[3] == '\0')) {
-                p += 3;
-                continue;
-            }
-        }
-
-next:
-        *resolved++ = *p++;
-        rel++;
+        r = e;
     }
 
-    *resolved = '\0';
-    *len = rel;
+    if (w == 0)
+        p[w++] = '/';
+
+    return w;
+}
+
+/*
+ * Canonicalize the path component of the request URL of *len bytes in
+ * place. Only those *len bytes are read or written; the query string
+ * and fragment are kept as they are and *len is updated.
+ */
+const char *canonpath(char *path, size_t *len)
+{
+    size_t start = 0, end, n;
+
+    if (*len == 0)
+        return path;
+
+    /* absolute-form: scheme://authority/path */
+    if (path[0] != '/') {
+        const char *sep = memmem(path, *len, "://", 3);
+
+        if (!sep)
+            return path;
+
+        start = sep - path + 3;
+        while (start < *len && path[start] != '/')
+            start++;
+    }
+
+    for (end = start; end < *len && path[end] != '?' && path[end] != '#'; end++)
+        ;
+
+    if (end == start)
+        return path;
+
+    n = canonpath_abs(path + start, end - start);
+
+    memmove(path + start + n, path + end, *len - end);
+    *len -= end - start - n;
 
     return path;
 }
