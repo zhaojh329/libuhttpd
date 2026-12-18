@@ -40,6 +40,18 @@
 #include "mimetypes.h"
 #include "file.h"
 
+/* true if the decoded path has a ".." segment */
+static bool path_has_dotdot(const char *p)
+{
+    while ((p = strstr(p, "/.."))) {
+        if (p[3] == '/' || p[3] == '\0')
+            return true;
+        p += 3;
+    }
+
+    return false;
+}
+
 struct path_info *parse_path_info(struct uh_connection_internal *conn)
 {
     struct uh_server_internal *srv = conn->l->srv;
@@ -72,6 +84,14 @@ struct path_info *parse_path_info(struct uh_connection_internal *conn)
     } else if (urldecode(buf + docroot_len, PATH_MAX - docroot_len, path.p, path.len) < 0) {
         return NULL;
     }
+
+    /*
+     * canonpath() runs on the still-encoded URL, so "%2e%2e" or "%2f"
+     * only turn into ".." or "/" here: refuse anything that could leave
+     * the document root.
+     */
+    if (buf[docroot_len] != '/' || path_has_dotdot(buf + docroot_len))
+        return NULL;
 
     for (i = strlen(buf); i > docroot_len; i--) {
         char ch = buf[i];
