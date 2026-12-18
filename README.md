@@ -71,9 +71,20 @@ A very flexible, lightweight and high performance HTTP server library based on [
 
 # Build
 
+	~$ git clone --recursive https://github.com/zhaojh329/libuhttpd.git
 	~/libuhttpd/$ mkdir build && cd build
 	~/libuhttpd/build$ cmake ..
 	~/libuhttpd/build$ make
+
+If you cloned without `--recursive`, fetch the submodules with `git submodule update --init`.
+
+If libev is installed in a non-standard prefix, tell CMake where it is:
+
+	~/libuhttpd/build$ cmake .. -DLibev_ROOT=/usr/local/libev
+
+`-DCMAKE_PREFIX_PATH=<prefix>` works too, as does setting `-DLIBEV_INCLUDE_DIR=<dir>` and
+`-DLIBEV_LIBRARY=<path to libev.so>` directly. These are CMake variables: exporting them as
+environment variables has no effect (except `Libev_ROOT`).
 
 To build against an llhttp installed on the system instead of the bundled one:
 

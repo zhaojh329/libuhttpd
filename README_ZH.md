@@ -71,9 +71,19 @@
 
 # 编译
 
+	~$ git clone --recursive https://github.com/zhaojh329/libuhttpd.git
 	~/libuhttpd/$ mkdir build && cd build
 	~/libuhttpd/build$ cmake ..
 	~/libuhttpd/build$ make
+
+如果克隆时没有加 `--recursive`，请执行 `git submodule update --init` 获取子模块。
+
+如果 libev 安装在非标准路径下，请告诉 CMake 它的位置：
+
+	~/libuhttpd/build$ cmake .. -DLibev_ROOT=/usr/local/libev
+
+也可以使用 `-DCMAKE_PREFIX_PATH=<prefix>`，或者直接设置 `-DLIBEV_INCLUDE_DIR=<目录>` 和
+`-DLIBEV_LIBRARY=<libev.so 的路径>`。这些是 CMake 变量，导出为环境变量不起作用（`Libev_ROOT` 除外）。
 
 使用系统中已安装的 llhttp，而不是自带的版本：
 
