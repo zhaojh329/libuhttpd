@@ -131,9 +131,12 @@ static time_t date2unix(const struct uh_str date)
     struct tm t;
     char buf[128] = "";
 
+    if (!date.p || date.len >= sizeof(buf))
+        return 0;
+
     memset(&t, 0, sizeof(t));
 
-    strncpy(buf, date.p, date.len);
+    memcpy(buf, date.p, date.len);
 
     if (strptime(buf, "%a, %d %b %Y %H:%M:%S %Z", &t) != NULL)
         return timegm(&t);

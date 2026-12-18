@@ -73,7 +73,10 @@ int urldecode(char *buf, int blen, const char *src, int slen)
         (((x) <= 'F') ? ((x) - 'A' + 10) : \
             ((x) - 'a' + 10)))
 
-    for (i = 0; (i < slen) && (len < blen); i++) {
+    if (blen <= 0)
+        return -1;
+
+    for (i = 0; (i < slen) && (len < blen - 1); i++) {
         if (src[i] != '%') {
             buf[len++] = src[i];
             continue;
