@@ -73,7 +73,7 @@ static void ev_cgi_exit_cb(struct ev_loop *loop, struct ev_child *w, int revents
     struct uh_connection_internal *conni = (struct uh_connection_internal *)conn;
 
     if (!cgi->header_end) {
-        conn->send_error(conn, HTTP_STATUS_BAD_GATEWAY, "The process did not produce any response");
+        conn->send_error(conn, UH_STATUS_BAD_GATEWAY, "The process did not produce any response");
         return;
     }
 
@@ -143,7 +143,7 @@ next:
                 buffer_put_data(&conni->wb, buffer_data(&cgi->headers), buffer_length(&cgi->headers));
                 conn->end_headers(conn);
 
-                if (conn->get_method(conn) == HTTP_HEAD)
+                if (conn->get_method(conn) == UH_HTTP_HEAD)
                     cgi->skip_data = true;
 
                 cgi->header_end = true;
@@ -314,9 +314,9 @@ static int create_cgi(struct uh_connection *conn, struct path_info *pi)
     if (!cgi)
         goto close_wfd;
 
-    cgi->status_code = HTTP_STATUS_OK;
+    cgi->status_code = UH_STATUS_OK;
     cgi->conn = conn;
-    cgi->content_length = conni->parser.content_length;
+    cgi->content_length = conn->get_content_length(conn);
 
     pid = fork();
     if (pid < 0)
@@ -391,13 +391,13 @@ void serve_cgi(struct uh_connection *conn, int event)
 
         pi = parse_path_info(conni);
         if (!pi) {
-            conn->send_error(conn, HTTP_STATUS_BAD_REQUEST, NULL);
+            conn->send_error(conn, UH_STATUS_BAD_REQUEST, NULL);
             return;
         }
 
         st = pi->st;
         if (!st) {
-            conn->send_error(conn, HTTP_STATUS_NOT_FOUND, NULL);
+            conn->send_error(conn, UH_STATUS_NOT_FOUND, NULL);
             return;
         }
 
@@ -412,7 +412,7 @@ void serve_cgi(struct uh_connection *conn, int event)
         }
 
         if (create_cgi(conn, pi) < 0) {
-            conn->send_error(conn, HTTP_STATUS_INTERNAL_SERVER_ERROR,
+            conn->send_error(conn, UH_STATUS_INTERNAL_SERVER_ERROR,
                 "Failed to create CGI process: %s", strerror(errno));
             return;
         }

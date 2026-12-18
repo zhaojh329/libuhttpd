@@ -1,12 +1,12 @@
 [submodule "src/buffer"]
 	path = src/buffer
 	url = https://github.com/zhaojh329/buffer
-[submodule "src/http-parser"]
-	path = src/http-parser
-	url = https://github.com/nodejs/http-parser.git
 [submodule "src/ssl"]
 	path = src/ssl
 	url = https://github.com/zhaojh329/ssl
 [submodule "src/log"]
 	path = src/log
 	url = https://github.com/zhaojh329/log
+[submodule "src/llhttp"]
+	path = src/llhttp
+	url = https://github.com/nodejs/llhttp.git

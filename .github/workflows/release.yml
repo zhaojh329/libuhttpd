@@ -23,7 +23,7 @@ jobs:
           cd ..
           cp -r libuhttpd libuhttpd-$version
           rm -rf libuhttpd-$version/.git*
-          rm -rf libuhttpd-$version/src/http-parser/.git*
+          rm -rf libuhttpd-$version/src/llhttp/.git*
           rm -rf libuhttpd-$version/src/buffer/.git*
           rm -rf libuhttpd-$version/src/ssl/.git*
           rm -rf libuhttpd-$version/src/log/.git*

@@ -17,12 +17,12 @@
 ![Build Status][9]
 
 [libev]: http://software.schmorp.de/pkg/libev.html
-[http-parser]: https://github.com/nodejs/http-parser
+[llhttp]: https://github.com/nodejs/llhttp
 [openssl]: https://github.com/openssl/openssl
 [mbedtls]: https://github.com/ARMmbed/mbedtls
 [wolfssl]: https://github.com/wolfSSL/wolfssl
 
-A very flexible, lightweight and high performance HTTP server library based on [libev] and [http-parser] for Embedded Linux.
+A very flexible, lightweight and high performance HTTP server library based on [libev] and [llhttp] for Embedded Linux.
 
 # Features
 * Lightweight and high performance
@@ -39,7 +39,7 @@ A very flexible, lightweight and high performance HTTP server library based on [
 
 # Dependencies
 * [libev] - A full-featured and high-performance event loop
-* [http-parser] - A high performance parser for HTTP messages written in C
+* [llhttp] - A port of http_parser to llparse, bundled as a git submodule
 * [mbedtls] - If you choose mbedtls as your SSL backend
 * [wolfssl] - If you choose wolfssl as your SSL backend
 * [openssl] - If you choose openssl as your SSL backend
@@ -74,6 +74,21 @@ A very flexible, lightweight and high performance HTTP server library based on [
 	~/libuhttpd/$ mkdir build && cd build
 	~/libuhttpd/build$ cmake ..
 	~/libuhttpd/build$ make
+
+To build against an llhttp installed on the system instead of the bundled one:
+
+	~/libuhttpd/build$ cmake .. -DUSE_SYSTEM_LLHTTP=ON
+
+# Upgrading from 3.x
+
+Version 4 replaces http-parser, which is no longer maintained, with llhttp, and `uhttpd.h`
+no longer includes the parser's header. The request methods and status codes are now
+libuhttpd's own, with a `UH_` prefix:
+
+* `HTTP_GET`, `HTTP_POST`, ... become `UH_HTTP_GET`, `UH_HTTP_POST`, ...
+* `HTTP_STATUS_OK`, `HTTP_STATUS_NOT_FOUND`, ... become `UH_STATUS_OK`, `UH_STATUS_NOT_FOUND`, ...
+* `get_method()` returns `enum uh_method` instead of `enum http_method`
+* `http_method_str()` and `http_status_str()` become `uh_method_str()` and `uh_status_str()`
 
 # Run Example	
 Run

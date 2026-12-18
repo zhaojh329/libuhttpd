@@ -26,6 +26,7 @@
 #define LIBUHTTPD_CONNECTION_H
 
 #include <arpa/inet.h>
+#include <llhttp.h>
 
 #include "uhttpd_internal.h"
 #include "buffer.h"
@@ -46,6 +47,13 @@ struct uh_request {
         ssize_t offset;
         size_t length;
     } url;
+
+    /* path and query within the URL, set in on_headers_complete */
+    struct {
+        ssize_t offset;
+        size_t length;
+    } path, query;
+    bool has_query;
 
     int header_num;
     bool last_was_header_value;
@@ -103,8 +111,7 @@ struct uh_connection_internal {
         struct sockaddr_in  sin;
         struct sockaddr_in6 sin6;
     } paddr; /* peer address */
-    struct http_parser parser;
-    struct http_parser_url url_parser;
+    llhttp_t parser;
     void (*handler)(struct uh_connection *conn, int event);
 };
 

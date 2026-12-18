@@ -39,7 +39,7 @@ void echo_handler(struct uh_connection *conn, int event)
         struct uh_str ua = conn->get_header(conn, "User-Agent");
         struct uh_str body = conn->get_body(conn);
 
-        conn->send_head(conn, HTTP_STATUS_OK, -1, NULL);
+        conn->send_head(conn, UH_STATUS_OK, -1, NULL);
         conn->send_header(conn, "Content-Type", "text/plain");
         conn->end_headers(conn);
 
@@ -60,7 +60,7 @@ void upload_handler(struct uh_connection *conn, int event)
         uint64_t content_length = conn->get_content_length(conn);
 
         if (content_length > 1024 * 1024 * 1024) {
-            conn->send_error(conn, HTTP_STATUS_INTERNAL_SERVER_ERROR, "Too big");
+            conn->send_error(conn, UH_STATUS_INTERNAL_SERVER_ERROR, "Too big");
             return;
         }
 
@@ -75,13 +75,13 @@ void upload_handler(struct uh_connection *conn, int event)
         if (fd < 0) {
             fd = open("upload.bin", O_RDWR | O_CREAT | O_TRUNC, 0644);
             if (fd < 0) {
-                conn->send_error(conn, HTTP_STATUS_INTERNAL_SERVER_ERROR, "open: %s", strerror(errno));
+                conn->send_error(conn, UH_STATUS_INTERNAL_SERVER_ERROR, "open: %s", strerror(errno));
                 return;
             }
         }
 
         if (write(fd, body.p, body.len) < 0) {
-            conn->send_error(conn, HTTP_STATUS_INTERNAL_SERVER_ERROR, "write: %s", strerror(errno));
+            conn->send_error(conn, UH_STATUS_INTERNAL_SERVER_ERROR, "write: %s", strerror(errno));
             close(fd);
             return;
         }
@@ -92,7 +92,7 @@ void upload_handler(struct uh_connection *conn, int event)
         struct stat st;
         size_t size = 0;
 
-        conn->send_head(conn, HTTP_STATUS_OK, -1, NULL);
+        conn->send_head(conn, UH_STATUS_OK, -1, NULL);
         conn->end_headers(conn);
 
         if (fd > 0) {
