@@ -1206,6 +1206,10 @@ void uh_new_connection(struct uh_listener *l, int sock, struct sockaddr *addr)
         return;
     }
 
+    /* calloc() is not enough: buffer_init() sets the defaults, growth among them */
+    buffer_init(&conn->rb, 0);
+    buffer_init(&conn->wb, 0);
+
     conn->l = l;
     conn->sock = sock;
     conn->activity = ev_now(srv->loop);
