@@ -73,6 +73,15 @@ struct uh_request {
         ssize_t offset;
         size_t length;
     } body;
+
+    /*
+     * Body data extracted by the handler, removed from the buffer once the
+     * parser has returned: it still reads from the buffer during callbacks.
+     */
+    struct {
+        ssize_t start;
+        ssize_t end;
+    } discard;
 };
 
 struct uh_response {

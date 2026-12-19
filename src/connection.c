@@ -731,8 +731,18 @@ static int on_body_cb(llhttp_t *parser, const char *at, size_t length)
 
     if (req->body.consumed) {
         req->body.consumed = false;
-        buffer_discard(&conn->rb, req->body.length);
-        req->length -= req->body.length;
+
+        /*
+         * Only note what can go: the parser is still reading from the buffer,
+         * and with chunked encoding more data follows the body. Everything
+         * from the first extracted byte to here has been parsed and is either
+         * extracted body or chunk framing.
+         */
+        if (req->discard.end == 0)
+            req->discard.start = req->body.offset;
+        req->discard.end = ROF(conn, at + length);
+
+        req->body.offset = 0;
         req->body.length = 0;
     }
 
@@ -880,6 +890,20 @@ static void conn_http_parse(struct uh_connection_internal *conn)
             nparsed = llhttp_get_error_pos(parser) - data;
 
         req->length += nparsed;
+
+        /* drop the body data the handler extracted, now that the parser has returned */
+        if (req->discard.end > 0) {
+            size_t start = req->discard.start;
+            size_t end = req->discard.end;
+            uint8_t *p = buffer_data(rb);
+
+            memmove(p + start, p + end, buffer_length(rb) - end);
+            buffer_truncate(rb, buffer_length(rb) - (end - start));
+            req->length -= end - start;
+
+            req->discard.start = 0;
+            req->discard.end = 0;
+        }
 
         /* paused in on_message_complete */
         if (err == HPE_PAUSED) {
