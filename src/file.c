@@ -177,7 +177,7 @@ static void file_response_ok_hdrs(struct uh_connection *conn, struct stat *s)
 
 static void file_response_304(struct uh_connection *conn, struct stat *s)
 {
-    conn->send_head(conn, HTTP_STATUS_NOT_MODIFIED, 0, NULL);
+    conn->send_head(conn, UH_STATUS_NOT_MODIFIED, 0, NULL);
 
     file_response_ok_hdrs(conn, s);
 
@@ -202,7 +202,7 @@ static bool file_if_range(struct uh_connection *conn, struct stat *s)
 {
     const struct uh_str hdr = conn->get_header(conn, "If-Range");
     if (hdr.p) {
-        conn->send_error(conn, HTTP_STATUS_PRECONDITION_FAILED, NULL);
+        conn->send_error(conn, UH_STATUS_PRECONDITION_FAILED, NULL);
         return false;
     }
 
@@ -213,7 +213,7 @@ static bool file_if_unmodified_since(struct uh_connection *conn, struct stat *s)
 {
     const struct uh_str hdr = conn->get_header(conn, "If-Unmodified-Since");
     if (hdr.p && date2unix(hdr) <= s->st_mtime) {
-        conn->send_error(conn, HTTP_STATUS_PRECONDITION_FAILED, NULL);
+        conn->send_error(conn, UH_STATUS_PRECONDITION_FAILED, NULL);
         return false;
     }
 
@@ -333,17 +333,17 @@ static void __serve_file(struct uh_connection *conn, struct stat *st, const char
     int fd;
 
     if (!st) {
-        conn->send_error(conn, HTTP_STATUS_NOT_FOUND, NULL);
+        conn->send_error(conn, UH_STATUS_NOT_FOUND, NULL);
         return;
     }
 
     if (!S_ISREG(st->st_mode)) {
-        conn->send_error(conn, HTTP_STATUS_FORBIDDEN, NULL);
+        conn->send_error(conn, UH_STATUS_FORBIDDEN, NULL);
         return;
     }
 
     if (!file_range(conn, st->st_size, &start, &end, &ranged)) {
-        conn->send_head(conn, HTTP_STATUS_RANGE_NOT_SATISFIABLE, 0, NULL);
+        conn->send_head(conn, UH_STATUS_RANGE_NOT_SATISFIABLE, 0, NULL);
         conn->send_header(conn, "Content-Range", "bytes */%" PRIu64, st->st_size);
         conn->send_header(conn, "Content-Type", "text/plain");
         conn->send_header(conn, "Connection", "close");
@@ -360,9 +360,9 @@ static void __serve_file(struct uh_connection *conn, struct stat *st, const char
     }
 
     if (ranged)
-        conn->send_head(conn, HTTP_STATUS_PARTIAL_CONTENT, end - start + 1, NULL);
+        conn->send_head(conn, UH_STATUS_PARTIAL_CONTENT, end - start + 1, NULL);
     else
-        conn->send_head(conn, HTTP_STATUS_OK, end - start + 1, NULL);
+        conn->send_head(conn, UH_STATUS_OK, end - start + 1, NULL);
 
     file_response_ok_hdrs(conn, st);
 
@@ -382,7 +382,7 @@ static void __serve_file(struct uh_connection *conn, struct stat *st, const char
 
     conn->end_headers(conn);
 
-    if (conn->get_method(conn) == HTTP_HEAD)
+    if (conn->get_method(conn) == UH_HTTP_HEAD)
         goto done;
 
     fd = open(path, O_RDONLY);
@@ -430,16 +430,16 @@ void serve_file(struct uh_connection *conn)
     struct path_info *pi = parse_path_info(conni);
 
     if (!pi) {
-        conn->send_error(conn, HTTP_STATUS_BAD_REQUEST, NULL);
+        conn->send_error(conn, UH_STATUS_BAD_REQUEST, NULL);
         return;
     }
 
     switch (conn->get_method(conn)) {
-    case HTTP_GET:
-    case HTTP_HEAD:
+    case UH_HTTP_GET:
+    case UH_HTTP_HEAD:
         break;
     default:
-        conn->send_error(conn, HTTP_STATUS_METHOD_NOT_ALLOWED, NULL);
+        conn->send_error(conn, UH_STATUS_METHOD_NOT_ALLOWED, NULL);
         return;
     }
 

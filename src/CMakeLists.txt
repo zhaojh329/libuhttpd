@@ -1,13 +1,17 @@
 # The version number.
-set(UHTTPD_VERSION_MAJOR 3)
-set(UHTTPD_VERSION_MINOR 14)
-set(UHTTPD_VERSION_PATCH 3)
+set(UHTTPD_VERSION_MAJOR 4)
+set(UHTTPD_VERSION_MINOR 0)
+set(UHTTPD_VERSION_PATCH 0)
 
 aux_source_directory(. SOURCES)
 aux_source_directory(log SOURCES)
 aux_source_directory(buffer SOURCES)
 
-list(APPEND SOURCES http-parser/http_parser.c)
+if(USE_SYSTEM_LLHTTP)
+    find_package(llhttp CONFIG REQUIRED)
+else()
+    list(APPEND SOURCES llhttp/src/api.c llhttp/src/http.c llhttp/src/llhttp.c)
+endif()
 
 if(BUILD_STATIC)
     if(SSL_SUPPORT)
@@ -38,7 +42,13 @@ else()
     set_target_properties(uhttpd PROPERTIES VERSION ${UHTTPD_VERSION_MAJOR}.${UHTTPD_VERSION_MINOR}.${UHTTPD_VERSION_PATCH})
 endif()
 
-target_include_directories(uhttpd PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${LIBEV_INCLUDE_DIR} http-parser buffer log)
+target_include_directories(uhttpd PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${LIBEV_INCLUDE_DIR} buffer log)
+
+if(USE_SYSTEM_LLHTTP)
+    target_link_libraries(uhttpd PRIVATE llhttp::llhttp)
+else()
+    target_include_directories(uhttpd PRIVATE llhttp/include)
+endif()
 
 install(
     TARGETS uhttpd
@@ -56,7 +66,6 @@ install(
         list.h
         handler.h
         buffer/buffer.h
-        http-parser/http_parser.h
         ${CMAKE_CURRENT_BINARY_DIR}/config.h
     DESTINATION include/uhttpd
 )

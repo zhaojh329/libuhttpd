@@ -161,10 +161,10 @@ static void conn_send_head_v(struct uh_connection *conn, int code, int64_t conte
     int port;
 
     if (likely(!reason))
-        reason = http_status_str(code);
+        reason = uh_status_str(code);
 
     log_info("%s %d  %s %.*s - %d %s\n", addr_str, (saddr2str(&conni->paddr.sa, addr_str, sizeof(addr_str), &port) ? port : 0),
-        http_method_str(conni->parser.method), (int)path.len, path.p, code, reason);
+        uh_method_str(conni->parser.method), (int)path.len, path.p, code, reason);
 
     buffer_put_printf(wb, "HTTP/1.1 %d ", code);
     buffer_put_vprintf(wb, reason, arg);
@@ -175,7 +175,7 @@ static void conn_send_head_v(struct uh_connection *conn, int code, int64_t conte
     else
         buffer_put_printf(wb, "Content-Length: %" PRIu64 "\r\n", content_length);
 
-    if (!http_should_keep_alive(&conni->parser))
+    if (!llhttp_should_keep_alive(&conni->parser))
         buffer_put_printf(wb, "%s", "Connection: close\r\n");
 
     conni->resp.chunked = content_length < 0;
@@ -203,7 +203,7 @@ static void conn_end_response(struct uh_connection *conn)
     if (unlikely(conni->flags & CONN_F_CLOSED))
         return;
 
-    if (!http_should_keep_alive(&conni->parser))
+    if (!llhttp_should_keep_alive(&conni->parser))
         conni->flags |= CONN_F_SEND_AND_CLOSE;
 
     if (conni->flags & CONN_F_SEND_AND_CLOSE)
@@ -249,7 +249,7 @@ static void conn_send_error(struct uh_connection *conn, int code, const char *re
 
     conn_send_header(conn, "Content-Type", "text/plain");
 
-    if (http_should_keep_alive(&conni->parser))
+    if (llhttp_should_keep_alive(&conni->parser))
         conn_send_header(conn, "Connection", "close");
 
     conni->flags |= CONN_F_SEND_AND_CLOSE;
@@ -333,10 +333,10 @@ static bool conn_https_redirect(struct uh_connection *conn)
         host_len = host.len;
 
     if (tls_port == 443)
-        conn->send_redirect(conn, HTTP_STATUS_TEMPORARY_REDIRECT,
+        conn->send_redirect(conn, UH_STATUS_TEMPORARY_REDIRECT,
             "https://%.*s%.*s", host_len, host.p, (int)url.len, url.p);
     else
-        conn->send_redirect(conn, HTTP_STATUS_TEMPORARY_REDIRECT,
+        conn->send_redirect(conn, UH_STATUS_TEMPORARY_REDIRECT,
             "https://%.*s:%d%.*s", host_len, host.p, tls_port, (int)url.len, url.p);
 
     return true;
@@ -347,7 +347,7 @@ static void conn_check_expect_100_continue(struct uh_connection *conn)
     struct uh_str expect = conn->get_header(conn, "Expect");
 
     if (uh_str_equal_case(&expect, "100-continue")) {
-        conn->send_head(conn, HTTP_STATUS_CONTINUE, 0, NULL);
+        conn->send_head(conn, UH_STATUS_CONTINUE, 0, NULL);
         conn->end_headers(conn);
     }
 }
@@ -366,7 +366,7 @@ static inline const struct sockaddr *conn_get_saddr(struct uh_connection *conn)
     return &conni->saddr.sa;
 }
 
-static inline enum http_method conn_get_method(struct uh_connection *conn)
+static inline enum uh_method conn_get_method(struct uh_connection *conn)
 {
     struct uh_connection_internal *conni = (struct uh_connection_internal *)conn;
 
@@ -377,7 +377,7 @@ static inline const char *conn_get_method_str(struct uh_connection *conn)
 {
     struct uh_connection_internal *conni = (struct uh_connection_internal *)conn;
 
-    return http_method_str(conni->parser.method);
+    return uh_method_str(conni->parser.method);
 }
 
 /* offset of the request field */
@@ -401,12 +401,11 @@ static struct uh_str conn_get_uri(struct uh_connection *conn)
 static struct uh_str conn_get_path(struct uh_connection *conn)
 {
     struct uh_connection_internal *conni = (struct uh_connection_internal *)conn;
-    struct http_parser_url *u = &conni->url_parser;
     struct uh_request *req = &conni->req;
     struct uh_str path;
 
-    path.p = O2D(conni, u->field_data[UF_PATH].off) + req->url.offset;
-    path.len = u->field_data[UF_PATH].len;
+    path.p = O2D(conni, req->path.offset);
+    path.len = req->path.length;
 
     return path;
 }
@@ -414,15 +413,14 @@ static struct uh_str conn_get_path(struct uh_connection *conn)
 static struct uh_str conn_get_query(struct uh_connection *conn)
 {
     struct uh_connection_internal *conni = (struct uh_connection_internal *)conn;
-    struct http_parser_url *u = &conni->url_parser;
     struct uh_request *req = &conni->req;
     struct uh_str query = {};
 
-    if (!(u->field_set & (1 << UF_QUERY)))
+    if (!req->has_query)
         return query;
 
-    query.p = O2D(conni, u->field_data[UF_QUERY].off) + req->url.offset;
-    query.len = u->field_data[UF_QUERY].len;
+    query.p = O2D(conni, req->query.offset);
+    query.len = req->query.length;
 
     return query;
 }
@@ -478,6 +476,13 @@ static uint64_t conn_get_content_length(struct uh_connection *conn)
 {
     struct uh_connection_internal *conni = (struct uh_connection_internal *)conn;
 
+    /*
+     * Like http-parser did: UINT64_MAX if the request has no Content-Length
+     * header (no body, or a chunked one). llhttp would report 0.
+     */
+    if (!(conni->parser.flags & F_CONTENT_LENGTH))
+        return UINT64_MAX;
+
     return conni->parser.content_length;
 }
 
@@ -507,12 +512,16 @@ static void conn_close(struct uh_connection *conn)
 {
     struct uh_connection_internal *conni = (struct uh_connection_internal *)conn;
 
-    http_parser_pause(&conni->parser, true);
-
+    /*
+     * This may be called from a handler while llhttp is running one of our
+     * callbacks, where llhttp_pause() must not be used: the callbacks check
+     * the flag and pause the parser instead, and conn_http_parse() frees the
+     * connection.
+     */
     conni->flags |= CONN_F_CLOSED;
 }
 
-static int on_message_begin_cb(struct http_parser *parser)
+static int on_message_begin_cb(llhttp_t *parser)
 {
     struct uh_connection_internal *conn = (struct uh_connection_internal *)parser->data;
     struct uh_request *req = &conn->req;
@@ -522,14 +531,12 @@ static int on_message_begin_cb(struct http_parser *parser)
 
     req->last_was_header_value = true;
 
-    http_parser_url_init(&conn->url_parser);
-
     ev_timer_start(conn->l->srv->loop, &conn->timer);
 
     return 0;
 }
 
-static int on_url_cb(struct http_parser *parser, const char *at, size_t length)
+static int on_url_cb(llhttp_t *parser, const char *at, size_t length)
 {
     struct uh_connection_internal *conn = (struct uh_connection_internal *)parser->data;
     struct uh_request *req = &conn->req;
@@ -541,7 +548,7 @@ static int on_url_cb(struct http_parser *parser, const char *at, size_t length)
     return 0;
 }
 
-static int on_header_field_cb(struct http_parser *parser, const char *at, size_t length)
+static int on_header_field_cb(llhttp_t *parser, const char *at, size_t length)
 {
     struct uh_connection_internal *conn = (struct uh_connection_internal *)parser->data;
     struct uh_request *req = &conn->req;
@@ -552,7 +559,8 @@ static int on_header_field_cb(struct http_parser *parser, const char *at, size_t
 
         if (req->header_num == UHTTPD_MAX_HEADER_NUM) {
             log_err("Header too more\n");
-            return 1;
+            llhttp_set_error_reason(parser, "Too many headers");
+            return HPE_USER;
         }
 
         req->headers[req->header_num - 1].field.offset = ROF(conn, at);
@@ -563,7 +571,7 @@ static int on_header_field_cb(struct http_parser *parser, const char *at, size_t
     return 0;
 }
 
-static int on_header_value_cb(struct http_parser *parser, const char *at, size_t length)
+static int on_header_value_cb(llhttp_t *parser, const char *at, size_t length)
 {
     struct uh_connection_internal *conn = (struct uh_connection_internal *)parser->data;
     struct uh_request *req = &conn->req;
@@ -627,21 +635,58 @@ static void *find_plugin_handler(struct uh_connection_internal *conn, struct lis
     return NULL;
 }
 
-static int on_headers_complete(struct http_parser *parser)
+/*
+ * Find the path and the query string in the request target. llhttp has no URL
+ * parser: skip the scheme and authority of an absolute-form target
+ * ("http://host/path?x"), then the path ends at '?' or '#' and the query at '#'.
+ */
+static void split_url(struct uh_connection_internal *conn)
+{
+    struct uh_request *req = &conn->req;
+    const char *url = O2D(conn, req->url.offset);
+    size_t len = req->url.length;
+    size_t start = 0, end, qend;
+
+    if (len > 0 && url[0] != '/') {
+        const char *sep = memmem(url, len, "://", 3);
+
+        if (sep) {
+            start = sep - url + 3;
+            while (start < len && url[start] != '/' && url[start] != '?' && url[start] != '#')
+                start++;
+        }
+    }
+
+    for (end = start; end < len && url[end] != '?' && url[end] != '#'; end++)
+        ;
+
+    req->path.offset = req->url.offset + start;
+    req->path.length = end - start;
+
+    if (end < len && url[end] == '?') {
+        for (qend = end + 1; qend < len && url[qend] != '#'; qend++)
+            ;
+
+        req->has_query = true;
+        req->query.offset = req->url.offset + end + 1;
+        req->query.length = qend - end - 1;
+    }
+}
+
+static int on_headers_complete(llhttp_t *parser)
 {
     struct uh_connection_internal *conn = (struct uh_connection_internal *)parser->data;
     struct uh_server_internal *srv = conn->l->srv;
-    struct http_parser_url *u = &conn->url_parser;
     struct uh_request *req = &conn->req;
     uh_path_handler_prototype handler;
     struct uh_str path;
 
     canonpath((char *)O2D(conn, req->url.offset), &req->url.length);
 
-    http_parser_parse_url(O2D(conn, req->url.offset), req->url.length, false, u);
+    split_url(conn);
 
-    path.p = O2D(conn, u->field_data[UF_PATH].off) + req->url.offset;
-    path.len = u->field_data[UF_PATH].len;
+    path.p = O2D(conn, req->path.offset);
+    path.len = req->path.length;
 
     handler = find_path_handler(conn, &srv->handlers, &path);
     if (!handler)
@@ -651,12 +696,15 @@ static int on_headers_complete(struct http_parser *parser)
         handler = srv->default_handler;
 
     if (!handler) {
-        conn_send_error(&conn->com, HTTP_STATUS_NOT_FOUND, NULL);
+        conn_send_error(&conn->com, UH_STATUS_NOT_FOUND, NULL);
         return -1;
     }
 
     conn->handler = handler;
     handler(&conn->com, UH_EV_HEAD_COMPLETE);
+
+    if (conn->flags & CONN_F_CLOSED)
+        return HPE_PAUSED;
 
     if (conn->flags & CONN_F_SEND_AND_CLOSE)
         return -1;
@@ -664,7 +712,7 @@ static int on_headers_complete(struct http_parser *parser)
     return 0;
 }
 
-static int on_body_cb(struct http_parser *parser, const char *at, size_t length)
+static int on_body_cb(llhttp_t *parser, const char *at, size_t length)
 {
     struct uh_connection_internal *conn = (struct uh_connection_internal *)parser->data;
     struct uh_request *req = &conn->req;
@@ -674,6 +722,9 @@ static int on_body_cb(struct http_parser *parser, const char *at, size_t length)
     req->body.length += length;
 
     conn->handler(&conn->com, UH_EV_BODY);
+
+    if (conn->flags & CONN_F_CLOSED)
+        return HPE_PAUSED;
 
     if (conn->flags & CONN_F_SEND_AND_CLOSE)
         return -1;
@@ -688,7 +739,7 @@ static int on_body_cb(struct http_parser *parser, const char *at, size_t length)
     return 0;
 }
 
-static int on_message_complete_cb(struct http_parser *parser)
+static int on_message_complete_cb(llhttp_t *parser)
 {
     struct uh_connection_internal *conn = (struct uh_connection_internal *)parser->data;
     struct uh_server_internal *srv = conn->l->srv;
@@ -698,12 +749,11 @@ static int on_message_complete_cb(struct http_parser *parser)
     if (!conn->l->srv->https_redirect || !conn_https_redirect(&conn->com))
         conn->handler(&conn->com, UH_EV_COMPLETE);
 
-    http_parser_pause(parser, true);
-
-    return 0;
+    /* parse the next request only after this response has been sent */
+    return HPE_PAUSED;
 }
 
-static struct http_parser_settings settings = {
+static llhttp_settings_t settings = {
     .on_message_begin = on_message_begin_cb,
     .on_url = on_url_cb,
     .on_header_field = on_header_field_cb,
@@ -790,41 +840,59 @@ void conn_free(struct uh_connection_internal *conn)
 
 static void conn_http_parse(struct uh_connection_internal *conn)
 {
-    struct http_parser *parser = &conn->parser;
+    llhttp_t *parser = &conn->parser;
     struct uh_request *req = &conn->req;
     struct buffer *rb = &conn->rb;
-    uint8_t *data = buffer_data(rb) + req->length;
+    const char *data = (const char *)buffer_data(rb) + req->length;
     size_t length = buffer_length(rb) - req->length;
+    const char *reason;
+    llhttp_errno_t err;
     size_t nparsed;
 
-    if (parser->http_errno == HPE_PAUSED)
-        return;
-
-    nparsed = http_parser_execute(parser, &settings, (const char *)data, length);
+    /* closed by a handler outside of a parser callback */
     if (conn->flags & CONN_F_CLOSED) {
         conn_free(conn);
         return;
     }
 
-    switch (parser->http_errno) {
-    case HPE_PAUSED:
+    if (llhttp_get_errno(parser) == HPE_PAUSED)
+        return;
+
+    err = llhttp_execute(parser, data, length);
+    if (conn->flags & CONN_F_CLOSED) {
+        conn_free(conn);
+        return;
+    }
+
+    switch (err) {
     case HPE_OK:
+    case HPE_PAUSED:
+    case HPE_PAUSED_UPGRADE:
         if (parser->upgrade) {
-            conn_send_error(&conn->com, HTTP_STATUS_NOT_IMPLEMENTED, NULL);
+            conn_send_error(&conn->com, UH_STATUS_NOT_IMPLEMENTED, NULL);
             return;
         }
+
+        /* when paused, llhttp stopped right after the completed request */
+        if (err == HPE_OK)
+            nparsed = length;
+        else
+            nparsed = llhttp_get_error_pos(parser) - data;
 
         req->length += nparsed;
 
         /* paused in on_message_complete */
-        if (parser->http_errno == HPE_PAUSED) {
+        if (err == HPE_PAUSED) {
             buffer_pull(rb, NULL, req->length);
             req->length = 0;
         }
         return;
 
     default:
-        conn_send_error(&conn->com, HTTP_STATUS_BAD_REQUEST, http_errno_description(parser->http_errno));
+        reason = llhttp_get_error_reason(parser);
+        if (!reason)
+            reason = llhttp_errno_name(err);
+        conn_send_error(&conn->com, UH_STATUS_BAD_REQUEST, "%s", reason);
         return;
     }
 }
@@ -960,7 +1028,7 @@ static void conn_write_cb(struct ev_loop *loop, struct ev_io *w, int revents)
                 log_debug("%s %d response end\n", addr_str,
                     (saddr2str(&conn->paddr.sa, addr_str, sizeof(addr_str), &port) ? port : 0));
 
-                http_parser_pause(&conn->parser, false);
+                llhttp_resume(&conn->parser);
 
                 if (buffer_length(&conn->rb) > 0)
                     conn_http_parse(conn);
@@ -1046,7 +1114,7 @@ static void keepalive_cb(struct ev_loop *loop, struct ev_timer *w, int revents)
         return;
     }
 
-    conn_send_error(&conn->com, HTTP_STATUS_REQUEST_TIMEOUT, NULL);
+    conn_send_error(&conn->com, UH_STATUS_REQUEST_TIMEOUT, NULL);
 }
 
 static struct uh_server *conn_get_server(struct uh_connection *conn)
@@ -1138,7 +1206,7 @@ void uh_new_connection(struct uh_listener *l, int sock, struct sockaddr *addr)
         conn->ssl = ssl_session_new(srv->ssl_ctx, sock);
 #endif
 
-    http_parser_init(&conn->parser, HTTP_REQUEST);
+    llhttp_init(&conn->parser, HTTP_REQUEST, &settings);
 
     conn->parser.data = conn;
 

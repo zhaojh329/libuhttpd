@@ -19,6 +19,8 @@ option(BUILD_STATIC "Build static library" OFF)
 
 option(BUILD_EXAMPLE "Build example" ON)
 
+option(USE_SYSTEM_LLHTTP "Use the llhttp library installed on the system instead of the bundled one" OFF)
+
 if(BUILD_STATIC)
     set(CMAKE_FIND_LIBRARY_SUFFIXES ".a")
 endif()

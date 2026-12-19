@@ -17,12 +17,12 @@
 ![Build Status][9]
 
 [libev]: http://software.schmorp.de/pkg/libev.html
-[http-parser]: https://github.com/nodejs/http-parser
+[llhttp]: https://github.com/nodejs/llhttp
 [openssl]: https://github.com/openssl/openssl
 [mbedtls]: https://github.com/ARMmbed/mbedtls
 [wolfssl]: https://github.com/wolfSSL/wolfssl
 
-一个非常灵活的,轻量的,高性能的HTTP服务器C库，基于[libev]和[http-parser]，主要用于嵌入式Linux。
+一个非常灵活的,轻量的,高性能的HTTP服务器C库，基于[libev]和[llhttp]，主要用于嵌入式Linux。
 
 # 特性
 * 轻量、高性能
@@ -39,7 +39,7 @@
 
 # 依赖
 * [libev] - 一个全功能和高性能的事件循环库
-* [http-parser] - 一个用 C 语言编写的高性能的 HTTP 消息解析器
+* [llhttp] - 基于 llparse 的 http_parser 移植版本，以 git 子模块的形式包含
 * [mbedtls] - 如果你选择mbedtls作为你的SSL后端
 * [wolfssl] - 如果你选择wolfssl作为你的SSL后端
 * [openssl] - 如果你选择openssl作为你的SSL后端
@@ -74,6 +74,20 @@
 	~/libuhttpd/$ mkdir build && cd build
 	~/libuhttpd/build$ cmake ..
 	~/libuhttpd/build$ make
+
+使用系统中已安装的 llhttp，而不是自带的版本：
+
+	~/libuhttpd/build$ cmake .. -DUSE_SYSTEM_LLHTTP=ON
+
+# 从 3.x 升级
+
+版本 4 使用 llhttp 替换了已不再维护的 http-parser，`uhttpd.h` 不再包含解析器的头文件。
+请求方法和状态码改为 libuhttpd 自己的定义，带有 `UH_` 前缀：
+
+* `HTTP_GET`、`HTTP_POST` 等改为 `UH_HTTP_GET`、`UH_HTTP_POST` 等
+* `HTTP_STATUS_OK`、`HTTP_STATUS_NOT_FOUND` 等改为 `UH_STATUS_OK`、`UH_STATUS_NOT_FOUND` 等
+* `get_method()` 返回 `enum uh_method`，而不是 `enum http_method`
+* `http_method_str()` 和 `http_status_str()` 改为 `uh_method_str()` 和 `uh_status_str()`
 
 # 运行示例程序
 运行
