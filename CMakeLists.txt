@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.12)
 
 project(libuhttpd C)
 
@@ -24,6 +24,18 @@ option(USE_SYSTEM_LLHTTP "Use the llhttp library installed on the system instead
 if(BUILD_STATIC)
     set(CMAKE_FIND_LIBRARY_SUFFIXES ".a")
 endif()
+
+set(SUBMODULE_FILES buffer/buffer.c log/log.c ssl/CMakeLists.txt)
+if(NOT USE_SYSTEM_LLHTTP)
+    list(APPEND SUBMODULE_FILES llhttp/src/llhttp.c)
+endif()
+
+foreach(file ${SUBMODULE_FILES})
+    if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/${file})
+        message(FATAL_ERROR "src/${file} not found: the git submodules are missing. "
+                "Run 'git submodule update --init' or clone with --recursive.")
+    endif()
+endforeach()
 
 find_package(Libev REQUIRED)
 
