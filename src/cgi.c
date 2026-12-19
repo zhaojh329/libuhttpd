@@ -314,6 +314,10 @@ static int create_cgi(struct uh_connection *conn, struct path_info *pi)
     if (!cgi)
         goto close_wfd;
 
+    buffer_init(&cgi->headers, 0);
+    buffer_init(&cgi->rb, 0);
+    buffer_init(&cgi->wb, 0);
+
     cgi->status_code = UH_STATUS_OK;
     cgi->conn = conn;
     cgi->content_length = conn->get_content_length(conn);
