@@ -4,6 +4,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     strategy:
+      # Let every job finish, so that a failure shows which builds it affects
+      fail-fast: false
       matrix:
         include:
           - ssl: none
@@ -27,6 +29,14 @@ jobs:
           - ssl: wolfssl
             name: WOLFSSL
             pkg: libwolfssl-dev
+          # Run the tests under AddressSanitizer and UndefinedBehaviorSanitizer.
+          # nonnull-attribute stays off until conn_end_response() no longer
+          # passes NULL to memcpy() (see test_send_nothing_chunked in
+          # tests/test_http.py).
+          - ssl: sanitizers
+            name: OPENSSL
+            pkg: libssl-dev
+            cflags: -fsanitize=address,undefined -fno-sanitize=nonnull-attribute -fno-sanitize-recover=all -fno-omit-frame-pointer
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,13 +89,15 @@ jobs:
           pkg: ${{ matrix.pkg }}
           openssl_version: ${{ matrix.openssl_version }}
           mbedtls_version: ${{ matrix.mbedtls_version }}
+          cflags: ${{ matrix.cflags }}
         run: |
           sudo apt install -y libev-dev
           [ -n "$pkg" ] && sudo apt install -y $pkg
           [ -n "$openssl_version" ] && export PKG_CONFIG_PATH="$HOME/openssl/lib/pkgconfig"
           [ -n "$mbedtls_version" ] && prefix_opt="-DCMAKE_PREFIX_PATH=$HOME/mbedtls"
-          [ "$name" = "none" ] && cmake . -DSSL_SUPPORT=OFF || cmake . -DUSE_$name=ON $prefix_opt
-          make
+          [ "$name" = "none" ] && ssl_opt="-DSSL_SUPPORT=OFF" || ssl_opt="-DUSE_$name=ON"
+          cmake . -DBUILD_TESTS=ON $ssl_opt $prefix_opt -DCMAKE_C_FLAGS="$cflags"
+          make -j"$(nproc)"
           # Fail if the build used another OpenSSL than the one built above
           if [ -n "$openssl_version" ]; then
             readelf -d src/libuhttpd.so | grep "Shared library: \[libssl.so.${openssl_version%%.*}\]"
@@ -94,3 +106,13 @@ jobs:
           if [ -n "$mbedtls_version" ]; then
             readelf -d src/libuhttpd.so | grep "Shared library: \[libtfpsacrypto.so"
           fi
+      - name: test
+        env:
+          openssl_version: ${{ matrix.openssl_version }}
+          mbedtls_version: ${{ matrix.mbedtls_version }}
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: |
+          # The libraries built above are linked without an RPATH
+          [ -n "$openssl_version" ] && export LD_LIBRARY_PATH="$HOME/openssl/lib"
+          [ -n "$mbedtls_version" ] && export LD_LIBRARY_PATH="$HOME/mbedtls/lib"
+          ctest --output-on-failure
