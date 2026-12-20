@@ -54,6 +54,10 @@ static void conn_send_chunk(struct uh_connection *conn, const void *data, size_t
     if (unlikely(conni->flags & CONN_F_CLOSED))
         return;
 
+    /* a zero-length chunk would end the response */
+    if (len == 0)
+        return;
+
     buffer_put_printf(wb, "%zX\r\n", len);
     buffer_put_data(wb, data, len);
     buffer_put_data(wb, "\r\n", 2);
@@ -209,9 +213,9 @@ static void conn_end_response(struct uh_connection *conn)
     if (conni->flags & CONN_F_SEND_AND_CLOSE)
         ev_io_stop(loop, &conni->ior);
 
-    /* end chunk */
+    /* last chunk */
     if (conni->resp.chunked)
-        conn->send(conn, NULL, 0);
+        buffer_put_data(&conni->wb, "0\r\n\r\n", 5);
 
     ev_io_start(loop, &conni->iow);
 

@@ -30,13 +30,10 @@ jobs:
             name: WOLFSSL
             pkg: libwolfssl-dev
           # Run the tests under AddressSanitizer and UndefinedBehaviorSanitizer.
-          # nonnull-attribute stays off until conn_end_response() no longer
-          # passes NULL to memcpy() (see test_send_nothing_chunked in
-          # tests/test_http.py).
           - ssl: sanitizers
             name: OPENSSL
             pkg: libssl-dev
-            cflags: -fsanitize=address,undefined -fno-sanitize=nonnull-attribute -fno-sanitize-recover=all -fno-omit-frame-pointer
+            cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
     steps:
       - uses: actions/checkout@v4
         with:

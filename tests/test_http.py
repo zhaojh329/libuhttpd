@@ -486,13 +486,8 @@ class HttpTests(unittest.TestCase):
         self.assertStatus(r, 200)
         self.assertEqual(r.body, b"")
 
-    @unittest.expectedFailure
     def test_send_nothing_chunked(self):
-        """Known bug: send() of 0 bytes in a chunked response ends the response.
-
-        It writes a chunk of size 0, which is the end of the body, and
-        end_response() then writes another one.
-        """
+        """send() of 0 bytes must not write the last chunk early."""
         r = self.one("GET", "/send-chunked?0")
         self.assertStatus(r, 200)
         self.assertEqual(r.body, b"")

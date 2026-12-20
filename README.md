@@ -123,7 +123,7 @@ and HTTPS ones when SSL support is built in, to `tests/test_server.c`. To run si
 	~/libuhttpd/build$ python3 ../tests/test_http.py --server tests/test_server --tls -v HttpTests.test_range
 
 CI also runs them under AddressSanitizer and UndefinedBehaviorSanitizer. To do that locally, configure with
-`-DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize=nonnull-attribute -fno-sanitize-recover=all"`.
+`-DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"`.
 
 # Install on OpenWrt
     opkg update

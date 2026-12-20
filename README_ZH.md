@@ -121,7 +121,7 @@
 	~/libuhttpd/build$ python3 ../tests/test_http.py --server tests/test_server --tls -v HttpTests.test_range
 
 CI 还会在 AddressSanitizer 和 UndefinedBehaviorSanitizer 下运行这些测试。在本地运行时，配置时加上
-`-DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize=nonnull-attribute -fno-sanitize-recover=all"`。
+`-DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"`。
 
 # 安装到OpenWRT
     opkg update
