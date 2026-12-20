@@ -447,20 +447,29 @@ class HttpTests(unittest.TestCase):
         self.assertStatus(r, 200)
         self.assertEqual(r.body.decode().strip(), "size=11 fnv=%016x" % fnv1a(b"hello world"))
 
-    @unittest.expectedFailure
     def test_get_body_chunked(self):
-        """Known bug: get_body() of a chunked request includes the chunk framing.
-
-        It returns one span from the first chunk's data to the end of the
-        last one, so with more than one chunk the chunk-size lines in
-        between are part of it ("hello\\r\\n6\\r\\n "). extract_body() in the
-        UH_EV_BODY event is not affected.
-        """
+        """get_body() of a chunked request has no chunk framing in it."""
         r = self.one("POST", "/echo", headers=[("Transfer-Encoding", "chunked")],
                      body=b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n")
         f = echo_fields(r.body)
         self.assertEqual(f["Content-Length"], "none")
         self.assertEqual(f["Body"], b"hello world")
+
+    def test_get_body_chunked_split(self):
+        """get_body() of a chunked request that arrives in many reads, then a pipelined request."""
+        payload = BIG[:64 * 1024]
+        wire = (request("POST", "/echo", headers=[("Transfer-Encoding", "chunked")],
+                        body=chunked(payload, [1, 100, 4096, 7], ext=True), close=False)
+                + request("POST", "/echo", body=b"next"))
+        for split in (None, 1000, 4093):
+            with self.subTest(split=split):
+                chunks = [wire]
+                if split:
+                    chunks = [wire[i:i + split] for i in range(0, len(wire), split)]
+                rs, closed = self.responses(*chunks, methods=["POST", "POST"])
+                self.assertEqual([r.status for r in rs], [200, 200])
+                self.assertEqual(echo_fields(rs[0].body)["Body"], payload)
+                self.assertEqual(echo_fields(rs[1].body)["Body"], b"next")
 
     def test_send_error(self):
         r = self.one("GET", "/error")

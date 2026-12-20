@@ -717,8 +717,20 @@ static int on_body_cb(llhttp_t *parser, const char *at, size_t length)
     struct uh_connection_internal *conn = (struct uh_connection_internal *)parser->data;
     struct uh_request *req = &conn->req;
 
-    if (req->body.offset == 0)
+    if (req->body.offset == 0) {
         req->body.offset = ROF(conn, at);
+    } else {
+        char *end = (char *)O2D(conn, req->body.offset + req->body.length);
+
+        /*
+         * With chunked encoding the chunk framing lies between the pieces of
+         * the body. Move this piece next to the previous one, over framing
+         * that the parser has already read, so that get_body() returns the
+         * body alone.
+         */
+        if (end != at)
+            memmove(end, at, length);
+    }
     req->body.length += length;
 
     conn->handler(&conn->com, UH_EV_BODY);
