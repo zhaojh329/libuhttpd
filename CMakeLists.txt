@@ -19,6 +19,8 @@ option(BUILD_STATIC "Build static library" OFF)
 
 option(BUILD_EXAMPLE "Build example" ON)
 
+option(BUILD_TESTS "Build tests, run them with ctest" OFF)
+
 option(USE_SYSTEM_LLHTTP "Use the llhttp library installed on the system instead of the bundled one" OFF)
 
 if(BUILD_STATIC)
@@ -45,4 +47,9 @@ add_subdirectory(src)
 
 if(BUILD_EXAMPLE)
     add_subdirectory(example)
+endif()
+
+if(BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
 endif()
