@@ -203,7 +203,9 @@ static int set_env_us(char **buf, int *olen, const char *name, struct uh_str *va
     if (!check_buf_length(buf, olen, value->len))
         return -1;
 
-    memcpy(*buf, value->p, value->len);
+    /* an empty value, such as a missing query, may have a NULL p */
+    if (value->len)
+        memcpy(*buf, value->p, value->len);
     (*buf)[value->len] = '\0';
 
     setenv(name, *buf, 1);
