@@ -685,6 +685,20 @@ static int on_headers_complete(llhttp_t *parser)
     uh_path_handler_prototype handler;
     struct uh_str path;
 
+    /* the server is no proxy: what follows a CONNECT request is tunnel data */
+    if (parser->method == HTTP_CONNECT) {
+        conn_send_error(&conn->com, UH_STATUS_NOT_IMPLEMENTED, NULL);
+        return -1;
+    }
+
+    /*
+     * The server speaks no other protocol, so ignore Upgrade, as RFC 9110
+     * section 7.8 allows, and answer the request with HTTP/1.1. llhttp would
+     * otherwise stop after the request and leave the rest of the connection
+     * to the other protocol.
+     */
+    parser->upgrade = 0;
+
     canonpath((char *)O2D(conn, req->url.offset), &req->url.length);
 
     split_url(conn);
@@ -893,12 +907,6 @@ static void conn_http_parse(struct uh_connection_internal *conn)
     switch (err) {
     case HPE_OK:
     case HPE_PAUSED:
-    case HPE_PAUSED_UPGRADE:
-        if (parser->upgrade) {
-            conn_send_error(&conn->com, UH_STATUS_NOT_IMPLEMENTED, NULL);
-            return;
-        }
-
         /* when paused, llhttp stopped right after the completed request */
         if (err == HPE_OK)
             nparsed = length;
