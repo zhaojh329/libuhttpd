@@ -624,16 +624,30 @@ class HttpTests(unittest.TestCase):
         self.assertRejected(request("GET", "/echo", headers=[("X-%d" % i, "v") for i in range(100)],
                                     close=False))
 
-    @unittest.expectedFailure
-    def test_upgrade_not_supported(self):
-        """Known bug: a request with Upgrade gets two responses.
+    def test_upgrade_ignored(self):
+        """Upgrade is ignored: the request is answered, and the connection stays HTTP."""
+        upgrade = [("Connection", "Upgrade"), ("Upgrade", "websocket")]
+        wire = (request("GET", "/echo", headers=upgrade, close=False)
+                + request("POST", "/echo", headers=upgrade, body=b"abc", close=False)
+                + request("GET", "/b.txt"))
+        for split in (None, 1):
+            with self.subTest(split=split):
+                chunks = [wire] if not split else [wire[i:i + split] for i in range(len(wire))]
+                rs, closed = self.responses(*chunks, methods=["GET", "POST", "GET"])
+                self.assertEqual([r.status for r in rs], [200, 200, 200], rs)
+                self.assertNotIn("upgrade", rs[0].headers)
+                self.assertEqual(echo_fields(rs[0].body)["Method"], "GET")
+                self.assertEqual(echo_fields(rs[1].body)["Body"], b"abc")
+                self.assertEqual(rs[2].body, ROOT_TXT)
+                self.assertTrue(closed)
 
-        The handler runs and answers it, and then the server sends a 501 as
-        well. Either one alone would do.
-        """
-        rs, closed = self.responses(request("GET", "/echo", close=False,
-                                            headers=[("Connection", "Upgrade"), ("Upgrade", "websocket")]))
+    def test_connect_not_implemented(self):
+        rs, closed = self.responses(b"CONNECT localhost:443 HTTP/1.1\r\nHost: localhost:443\r\n\r\n"
+                                    b"\x16\x03\x01 tunnel data",
+                                    methods=["CONNECT"])
         self.assertEqual(len(rs), 1, rs)
+        self.assertStatus(rs[0], 501)
+        self.assertTrue(closed)
 
     def test_client_disconnects_mid_upload(self):
         s = self.connect()
