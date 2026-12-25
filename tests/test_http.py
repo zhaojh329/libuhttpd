@@ -474,7 +474,38 @@ class HttpTests(unittest.TestCase):
     def test_send_error(self):
         r = self.one("GET", "/error")
         self.assertStatus(r, 403)
-        self.assertEqual(r.reason, "Nope 42")
+        self.assertEqual(r.reason, "Forbidden")
+        self.assertTrue(r.headers["content-type"].startswith("text/plain"), r.headers)
+        self.assertEqual(r.headers["content-length"], "7")
+        self.assertEqual(r.body, b"Nope 42")
+
+    def test_send_error_closes(self):
+        """The server closes the connection, though the client didn't ask for that."""
+        data, closed = self.exchange(request("GET", "/error", close=False), timeout=2)
+        self.assertTrue(data.endswith(b"\r\n\r\nNope 42"), data)
+        self.assertEqual(data.lower().count(b"connection: close"), 1, data)
+        self.assertTrue(closed, "connection not closed")
+
+    def test_send_error_head(self):
+        """The response to HEAD has the Content-Length of the message, but no body."""
+        data, closed = self.exchange(request("HEAD", "/error"))
+        self.assertIn(b"\r\nContent-Length: 7\r\n", data)
+        self.assertTrue(data.endswith(b"\r\n\r\n"), data)
+
+    def test_send_error_no_message(self):
+        r = self.one("GET", "/nope")
+        self.assertStatus(r, 404)
+        self.assertEqual(r.reason, "Not Found")
+        self.assertEqual(r.headers["content-length"], "0")
+        self.assertEqual(r.body, b"")
+
+    def test_send_error_line_breaks(self):
+        """Line breaks in the message must not add headers to the response."""
+        r = self.one("GET", "/error-lines")
+        self.assertStatus(r, 400)
+        self.assertEqual(r.reason, "Bad Request")
+        self.assertNotIn("x-injected", r.headers)
+        self.assertEqual(r.body, b"Bad value\r\nX-Injected: 1\r\n\r\nmore\n")
 
     def test_send_redirect(self):
         r = self.one("GET", "/redirect")

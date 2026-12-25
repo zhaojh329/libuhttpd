@@ -239,17 +239,26 @@ static void conn_end_response(struct uh_connection *conn)
     conn->vprintf = NULL;
 }
 
-static void conn_send_error(struct uh_connection *conn, int code, const char *reason, ...)
+static void conn_send_error(struct uh_connection *conn, int code, const char *message, ...)
 {
     struct uh_connection_internal *conni = (struct uh_connection_internal *)conn;
     va_list arg;
+    int len = 0;
 
     if (unlikely(conni->flags & CONN_F_SEND_AND_CLOSE))
         return;
 
-    va_start(arg, reason);
-    conn_send_head_v(conn, code, 0, reason, arg);
-    va_end(arg);
+    if (message) {
+        va_start(arg, message);
+        len = vsnprintf(NULL, 0, message, arg);
+        va_end(arg);
+
+        if (len < 0)
+            len = 0;
+    }
+
+    /* the message goes to the body: in the head, a line break in it would start a new header */
+    conn_send_head(conn, code, len, NULL);
 
     conn_send_header(conn, "Content-Type", "text/plain");
 
@@ -259,6 +268,13 @@ static void conn_send_error(struct uh_connection *conn, int code, const char *re
     conni->flags |= CONN_F_SEND_AND_CLOSE;
 
     conn_end_headers(conn);
+
+    if (len > 0 && conni->parser.method != HTTP_HEAD) {
+        va_start(arg, message);
+        conn_vprintf(conn, message, arg);
+        va_end(arg);
+    }
+
     conn_end_response(conn);
 }
 
