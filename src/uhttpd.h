@@ -30,6 +30,10 @@
 #include <stdarg.h>
 #include <ev.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include "config.h"
 #include "utils.h"
 #include "log.h"
@@ -353,5 +357,9 @@ static inline bool uh_str_equal_case(const struct uh_str *us, const char *s)
 }
 
 #include "handler.h"
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

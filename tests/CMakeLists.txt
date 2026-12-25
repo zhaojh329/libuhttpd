@@ -18,6 +18,29 @@ if(SSL_SUPPORT)
     target_link_libraries(test_server PRIVATE ${SSL_LIBS})
 endif()
 
+# uhttpd.h must be usable from C++ without wrapping it in extern "C".
+include(CheckLanguage)
+check_language(CXX)
+
+if(CMAKE_CXX_COMPILER)
+    enable_language(CXX)
+
+    add_executable(test_cxx test_cxx.cpp)
+    target_include_directories(test_cxx PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/src/buffer
+        ${CMAKE_SOURCE_DIR}/src/log
+        ${CMAKE_BINARY_DIR}/src
+        ${LIBEV_INCLUDE_DIR})
+    target_link_libraries(test_cxx PRIVATE uhttpd ${LIBEV_LIBRARY})
+    if(SSL_SUPPORT)
+        target_link_libraries(test_cxx PRIVATE ${SSL_LIBS})
+    endif()
+    add_test(NAME cxx COMMAND test_cxx)
+else()
+    message(WARNING "no C++ compiler found: the C++ test is not run")
+endif()
+
 find_program(PYTHON3 NAMES python3)
 
 if(PYTHON3)
