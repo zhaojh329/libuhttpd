@@ -482,7 +482,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(r.headers["location"], "/b.txt")
 
     def test_large_send(self):
-        for path in ["/send", "/send-chunked"]:
+        for path in ["/send", "/send-chunked", "/send-close"]:
             for n in [1, 4095, 4096, 65537, 1024 * 1024]:
                 with self.subTest(path=path, n=n):
                     r = self.one("GET", "%s?%d" % (path, n))
@@ -500,6 +500,39 @@ class HttpTests(unittest.TestCase):
         r = self.one("GET", "/send-chunked?0")
         self.assertStatus(r, 200)
         self.assertEqual(r.body, b"")
+
+    def assertUntilClose(self, resp):
+        """resp has no framing: the end of the connection ends its body."""
+        self.assertStatus(resp, 200)
+        self.assertNotIn("content-length", resp.headers)
+        self.assertNotIn("transfer-encoding", resp.headers)
+        self.assertEqual(resp.headers["connection"], "close")
+
+    def test_send_until_close(self):
+        """The server closes the connection, though the client didn't ask for that."""
+        for n in [0, 10, 65537]:
+            with self.subTest(n=n):
+                rs, closed = self.responses(request("GET", "/send-close?%d" % n, close=False), timeout=2)
+                self.assertEqual(len(rs), 1, rs)
+                self.assertUntilClose(rs[0])
+                self.assertEqual(len(rs[0].body), n)
+                self.assertTrue(closed, "connection not closed")
+
+    def test_send_until_close_then_next_request(self):
+        """A pipelined request gets no answer: it would be taken for the body."""
+        wire = request("GET", "/send-close?3", close=False) + request("GET", "/b.txt")
+        rs, closed = self.responses(wire, timeout=2)
+        self.assertEqual(len(rs), 1, rs)
+        self.assertEqual(rs[0].body, b"abc")
+        self.assertTrue(closed, "connection not closed")
+
+    def test_event_stream(self):
+        """The connection stays open until end_response(), and the events are sent as they are."""
+        rs, closed = self.responses(request("GET", "/events", close=False), timeout=2)
+        self.assertEqual(len(rs), 1, rs)
+        self.assertUntilClose(rs[0])
+        self.assertEqual(rs[0].body, b"data:0\n\ndata:1\n\ndata:2\n\n")
+        self.assertTrue(closed, "connection not closed")
 
     # uploads through extract_body()
 
@@ -595,6 +628,19 @@ class HttpTests(unittest.TestCase):
                                             headers=[("Connection", "keep-alive")]), timeout=1)
         self.assertEqual(rs[0].body, ROOT_TXT)
         self.assertFalse(closed, "HTTP/1.0 keep-alive connection was closed")
+
+    def test_http10_not_chunked(self):
+        """HTTP/1.0 clients don't know chunked encoding; keep-alive is not possible without it."""
+        for headers in [(), [("Connection", "keep-alive")]]:
+            for path, body in [("/send-chunked?3", b"abc"), ("/cgi-bin/env.sh", None)]:
+                with self.subTest(path=path, headers=headers):
+                    rs, closed = self.responses(request("GET", path, version="HTTP/1.0", close=False,
+                                                        headers=headers), timeout=2)
+                    self.assertEqual(len(rs), 1, rs)
+                    self.assertUntilClose(rs[0])
+                    if body is not None:
+                        self.assertEqual(rs[0].body, body)
+                    self.assertTrue(closed, "connection not closed")
 
     # bad requests
 
