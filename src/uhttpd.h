@@ -230,10 +230,11 @@ struct uh_connection {
 
     /*
     ** Sends a complete error reply to the client.
-    ** The numeric code specifies the HTTP error code, with reason as an optional,
-    ** short, human readable description of the error.
+    ** The numeric code specifies the HTTP error code. The message is an optional, human
+    ** readable description of the error, sent as a text/plain body. If it is NULL, the body
+    ** is empty. The connection is closed after the reply.
     */
-    void (*send_error)(struct uh_connection *conn, int code, const char *reason, ...)
+    void (*send_error)(struct uh_connection *conn, int code, const char *message, ...)
         __attribute__((format(printf, 3, 4)));
 
     /*

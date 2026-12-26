@@ -35,6 +35,7 @@
  *   /events         a stream of three events, sent from a timer
  *   /error          a 403 from send_error()
  *   /redirect       a 302 from send_redirect()
+ *   /error-lines    a 400 from send_error(), with line breaks in the message
  *
  * SIGINT and SIGTERM stop the server cleanly, so that leak checkers can
  * look at what is left.
@@ -249,6 +250,12 @@ static void error_handler(struct uh_connection *conn, int event)
         conn->send_error(conn, UH_STATUS_FORBIDDEN, "Nope %d", 42);
 }
 
+static void error_lines_handler(struct uh_connection *conn, int event)
+{
+    if (event == UH_EV_COMPLETE)
+        conn->send_error(conn, UH_STATUS_BAD_REQUEST, "%s", "Bad value\r\nX-Injected: 1\r\n\r\nmore\n");
+}
+
 static void redirect_handler(struct uh_connection *conn, int event)
 {
     if (event == UH_EV_COMPLETE)
@@ -352,6 +359,7 @@ int main(int argc, char **argv)
     srv->add_path_handler(srv, "^/events$", events_handler);
     srv->add_path_handler(srv, "^/error$", error_handler);
     srv->add_path_handler(srv, "^/redirect$", redirect_handler);
+    srv->add_path_handler(srv, "^/error-lines$", error_lines_handler);
 
     ev_signal_init(&sigint_watcher, signal_cb, SIGINT);
     ev_signal_start(loop, &sigint_watcher);
