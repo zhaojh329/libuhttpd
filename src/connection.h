@@ -86,6 +86,7 @@ struct uh_request {
 
 struct uh_response {
     bool chunked;
+    bool until_close;   /* Closing the connection ends the body */
 };
 
 struct uh_connection_internal {

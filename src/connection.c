@@ -156,6 +156,13 @@ static inline void conn_end_headers(struct uh_connection *conn)
     }
 }
 
+static inline bool conn_is_http11(struct uh_connection_internal *conn)
+{
+    const llhttp_t *parser = &conn->parser;
+
+    return parser->http_major > 1 || (parser->http_major == 1 && parser->http_minor > 0);
+}
+
 static void conn_send_head_v(struct uh_connection *conn, int code, int64_t content_length, const char *reason, va_list arg)
 {
     struct uh_connection_internal *conni = (struct uh_connection_internal *)conn;
@@ -163,6 +170,11 @@ static void conn_send_head_v(struct uh_connection *conn, int code, int64_t conte
     struct buffer *wb = &conni->wb;
     char addr_str[INET6_ADDRSTRLEN];
     int port;
+
+    /* HTTP/1.0 has no chunked encoding, and RFC 9112 section 6.1 forbids sending it */
+    conni->resp.until_close = content_length == UH_CONTENT_LENGTH_NONE ||
+        (content_length < 0 && !conn_is_http11(conni));
+    conni->resp.chunked = content_length < 0 && !conni->resp.until_close;
 
     if (likely(!reason))
         reason = uh_status_str(code);
@@ -174,15 +186,13 @@ static void conn_send_head_v(struct uh_connection *conn, int code, int64_t conte
     buffer_put_vprintf(wb, reason, arg);
     buffer_put_printf(wb, "\r\nServer: Libuhttpd/%s\r\n", UHTTPD_VERSION_STRING);
 
-    if (content_length < 0)
+    if (conni->resp.chunked)
         buffer_put_printf(wb, "%s", "Transfer-Encoding: chunked\r\n");
-    else
+    else if (!conni->resp.until_close)
         buffer_put_printf(wb, "Content-Length: %" PRIu64 "\r\n", content_length);
 
-    if (!llhttp_should_keep_alive(&conni->parser))
+    if (conni->resp.until_close || !llhttp_should_keep_alive(&conni->parser))
         buffer_put_printf(wb, "%s", "Connection: close\r\n");
-
-    conni->resp.chunked = content_length < 0;
 
     conn->send_header = conn_send_header;
     conn->end_headers = conn_end_headers;
@@ -207,7 +217,7 @@ static void conn_end_response(struct uh_connection *conn)
     if (unlikely(conni->flags & CONN_F_CLOSED))
         return;
 
-    if (!llhttp_should_keep_alive(&conni->parser))
+    if (conni->resp.until_close || !llhttp_should_keep_alive(&conni->parser))
         conni->flags |= CONN_F_SEND_AND_CLOSE;
 
     if (conni->flags & CONN_F_SEND_AND_CLOSE)

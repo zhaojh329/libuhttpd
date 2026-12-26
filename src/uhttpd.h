@@ -177,6 +177,12 @@ enum {
     UH_EV_COMPLETE
 };
 
+/* Values of the content_length argument of send_head() for a body of unknown length */
+enum {
+    UH_CONTENT_LENGTH_CHUNKED = -1, /* use chunked transfer encoding */
+    UH_CONTENT_LENGTH_NONE = -2     /* end the body by closing the connection */
+};
+
 struct uh_server;
 
 struct uh_connection {
@@ -203,6 +209,12 @@ struct uh_connection {
     ** Sends a response head to the client which consist of a status line and some headers.
     ** This method will sends a HTTP header 'Content-Length: num' if content_length is nonnegative,
     ** otherwise sends a HTTP header 'Transfer-Encoding: chunked' for chunked transfer.
+    **
+    ** If content_length is UH_CONTENT_LENGTH_NONE, it sends neither, but 'Connection: close', and
+    ** end_response closes the connection to end the body. This suits event streams (server-sent
+    ** events). Otherwise prefer UH_CONTENT_LENGTH_CHUNKED: it keeps the connection open for more
+    ** requests, and lets the client detect a truncated body.
+    ** HTTP/1.0 has no chunked transfer, so there any negative content_length has this effect.
     */
     void (*send_head)(struct uh_connection *conn, int code, int64_t content_length,
         const char *reason, ...) __attribute__((format(printf, 4, 5)));

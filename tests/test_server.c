@@ -31,6 +31,8 @@
  *   /upload         the size and FNV-1a hash of a body read with extract_body()
  *   /send?N         N bytes in one conn->send(), with a Content-Length
  *   /send-chunked?N the same with chunked encoding
+ *   /send-close?N   the same with neither, the end of the connection ends the body
+ *   /events         a stream of three events, sent from a timer
  *   /error          a 403 from send_error()
  *   /redirect       a 302 from send_redirect()
  *
@@ -145,7 +147,8 @@ static void upload_handler(struct uh_connection *conn, int event)
     }
 }
 
-static void send_bytes(struct uh_connection *conn, bool chunked)
+/* content_length: UH_CONTENT_LENGTH_*, or 0 to send the actual length */
+static void send_bytes(struct uh_connection *conn, int64_t content_length)
 {
     struct uh_str query = conn->get_query(conn);
     char num[21] = "";
@@ -166,7 +169,7 @@ static void send_bytes(struct uh_connection *conn, bool chunked)
     for (i = 0; i < n; i++)
         data[i] = 'a' + i % 26;
 
-    conn->send_head(conn, UH_STATUS_OK, chunked ? -1 : (int64_t)n, NULL);
+    conn->send_head(conn, UH_STATUS_OK, content_length ? content_length : (int64_t)n, NULL);
     conn->end_headers(conn);
     conn->send(conn, data, n);
     conn->end_response(conn);
@@ -177,13 +180,67 @@ static void send_bytes(struct uh_connection *conn, bool chunked)
 static void send_handler(struct uh_connection *conn, int event)
 {
     if (event == UH_EV_COMPLETE)
-        send_bytes(conn, false);
+        send_bytes(conn, 0);
 }
 
 static void send_chunked_handler(struct uh_connection *conn, int event)
 {
     if (event == UH_EV_COMPLETE)
-        send_bytes(conn, true);
+        send_bytes(conn, UH_CONTENT_LENGTH_CHUNKED);
+}
+
+static void send_close_handler(struct uh_connection *conn, int event)
+{
+    if (event == UH_EV_COMPLETE)
+        send_bytes(conn, UH_CONTENT_LENGTH_NONE);
+}
+
+struct events {
+    struct ev_timer timer;
+    struct uh_connection *conn;
+    int sent;
+};
+
+static void events_cb(struct ev_loop *loop, struct ev_timer *w, int revents)
+{
+    struct events *events = (struct events *)w;
+    struct uh_connection *conn = events->conn;
+
+    if (!conn->closed(conn)) {
+        if (events->sent < 3) {
+            conn->printf(conn, "data:%d\n\n", events->sent++);
+            return;
+        }
+
+        conn->end_response(conn);
+    }
+
+    ev_timer_stop(loop, w);
+    conn->decref(conn);
+    free(events);
+}
+
+static void events_handler(struct uh_connection *conn, int event)
+{
+    struct events *events;
+
+    if (event != UH_EV_COMPLETE)
+        return;
+
+    events = calloc(1, sizeof(*events));
+    if (!events) {
+        conn->send_error(conn, UH_STATUS_INTERNAL_SERVER_ERROR, NULL);
+        return;
+    }
+
+    conn->send_head(conn, UH_STATUS_OK, UH_CONTENT_LENGTH_NONE, NULL);
+    conn->send_header(conn, "Content-Type", "text/event-stream");
+    conn->end_headers(conn);
+
+    conn->incref(conn);
+    events->conn = conn;
+    ev_timer_init(&events->timer, events_cb, 0.1, 0.1);
+    ev_timer_start(conn->get_loop(conn), &events->timer);
 }
 
 static void error_handler(struct uh_connection *conn, int event)
@@ -291,6 +348,8 @@ int main(int argc, char **argv)
     srv->add_path_handler(srv, "^/upload$", upload_handler);
     srv->add_path_handler(srv, "^/send$", send_handler);
     srv->add_path_handler(srv, "^/send-chunked$", send_chunked_handler);
+    srv->add_path_handler(srv, "^/send-close$", send_close_handler);
+    srv->add_path_handler(srv, "^/events$", events_handler);
     srv->add_path_handler(srv, "^/error$", error_handler);
     srv->add_path_handler(srv, "^/redirect$", redirect_handler);
 
