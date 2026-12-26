@@ -115,13 +115,15 @@
 	~/libuhttpd/build$ make
 	~/libuhttpd/build$ ctest --output-on-failure
 
-`tests/test_utils.c` 是内部辅助函数的单元测试。`tests/test_http.py` 向 `tests/test_server.c` 发送 HTTP 请求，
+`tests/test_utils.c` 是内部辅助函数的单元测试。`tests/test_cxx.cpp` 检查能否在 C++ 中使用 `uhttpd.h`，
+没有 C++ 编译器时会跳过。`tests/test_http.py` 向 `tests/test_server.c` 发送 HTTP 请求，
 如果编译了 SSL 支持，还会发送 HTTPS 请求。运行单个测试：
 
 	~/libuhttpd/build$ python3 ../tests/test_http.py --server tests/test_server --tls -v HttpTests.test_range
 
 CI 还会在 AddressSanitizer 和 UndefinedBehaviorSanitizer 下运行这些测试。在本地运行时，配置时加上
-`-DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"`。
+`-DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"` 和
+`-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"`。
 
 # 安装到OpenWRT
     opkg update

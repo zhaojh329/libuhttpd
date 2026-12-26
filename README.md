@@ -117,13 +117,15 @@ The tests need python3, and the openssl command for the HTTPS tests.
 	~/libuhttpd/build$ make
 	~/libuhttpd/build$ ctest --output-on-failure
 
-`tests/test_utils.c` has unit tests for internal helpers. `tests/test_http.py` sends HTTP requests,
+`tests/test_utils.c` has unit tests for internal helpers. `tests/test_cxx.cpp` checks that `uhttpd.h`
+can be used from C++, and is skipped without a C++ compiler. `tests/test_http.py` sends HTTP requests,
 and HTTPS ones when SSL support is built in, to `tests/test_server.c`. To run single tests:
 
 	~/libuhttpd/build$ python3 ../tests/test_http.py --server tests/test_server --tls -v HttpTests.test_range
 
 CI also runs them under AddressSanitizer and UndefinedBehaviorSanitizer. To do that locally, configure with
-`-DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"`.
+`-DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"` and
+`-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"`.
 
 # Install on OpenWrt
     opkg update

@@ -93,7 +93,7 @@ jobs:
           [ -n "$openssl_version" ] && export PKG_CONFIG_PATH="$HOME/openssl/lib/pkgconfig"
           [ -n "$mbedtls_version" ] && prefix_opt="-DCMAKE_PREFIX_PATH=$HOME/mbedtls"
           [ "$name" = "none" ] && ssl_opt="-DSSL_SUPPORT=OFF" || ssl_opt="-DUSE_$name=ON"
-          cmake . -DBUILD_TESTS=ON $ssl_opt $prefix_opt -DCMAKE_C_FLAGS="$cflags"
+          cmake . -DBUILD_TESTS=ON $ssl_opt $prefix_opt -DCMAKE_C_FLAGS="$cflags" -DCMAKE_CXX_FLAGS="$cflags"
           make -j"$(nproc)"
           # Fail if the build used another OpenSSL than the one built above
           if [ -n "$openssl_version" ]; then
